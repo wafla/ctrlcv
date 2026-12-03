@@ -4,10 +4,10 @@ import {
   encryptFileChunk,
 } from "@/lib/client-crypto"
 import { consumeOrderedChunks } from "@/lib/ordered-download"
+import { saveGeneratedDownload } from "@/lib/client-download"
 
 export const FILE_CHUNK_SIZE = 8 * 1024 * 1024
 export const FILE_CHUNK_ENCRYPTION_OVERHEAD = 28
-const LARGE_DOWNLOAD_FALLBACK_LIMIT = 512 * 1024 * 1024
 
 export interface ChunkedAttachmentInfo {
   fileId: string
@@ -32,20 +32,6 @@ interface DownloadOptions {
   sessionId: string
   onProgress?: (progress: number) => void
 }
-
-interface FileSystemWritableFileStreamLike {
-  write(data: ArrayBuffer): Promise<void>
-  close(): Promise<void>
-  abort(): Promise<void>
-}
-
-interface FileSystemFileHandleLike {
-  createWritable(): Promise<FileSystemWritableFileStreamLike>
-}
-
-type SaveFilePicker = (options: {
-  suggestedName: string
-}) => Promise<FileSystemFileHandleLike>
 
 async function readJsonResponse(response: Response) {
   const text = await response.text()
@@ -286,18 +272,17 @@ export async function loadEncryptedAttachmentBlob({
   return new Blob(decryptedChunks, { type: attachment.mimeType })
 }
 
-function triggerBlobDownload(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement("a")
-  anchor.href = url
-  anchor.download = fileName
-  anchor.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
-
-export function supportsStreamedDownload() {
-  return typeof (window as unknown as { showSaveFilePicker?: SaveFilePicker })
-    .showSaveFilePicker === "function"
+export async function writeDecryptedAttachment(
+  options: DownloadOptions,
+  write: (chunk: Uint8Array) => Promise<void>,
+) {
+  if (isChunkedAttachment(options.attachment)) {
+    await downloadChunks(options, (chunk) => write(new Uint8Array(chunk)))
+  } else {
+    const blob = await loadEncryptedAttachmentBlob(options)
+    await write(new Uint8Array(await blob.arrayBuffer()))
+    options.onProgress?.(100)
+  }
 }
 
 export async function saveEncryptedAttachment({
@@ -306,41 +291,12 @@ export async function saveEncryptedAttachment({
   sessionId,
   onProgress,
 }: DownloadOptions) {
-  if (!isChunkedAttachment(attachment)) {
-    const blob = await loadEncryptedAttachmentBlob({
-      attachment,
-      encryptionKey,
-      sessionId,
-      onProgress,
-    })
-    triggerBlobDownload(blob, attachment.fileName)
-    return
-  }
-
-  const picker = (window as unknown as { showSaveFilePicker?: SaveFilePicker })
-    .showSaveFilePicker
-  if (!picker) {
-    if (attachment.size > LARGE_DOWNLOAD_FALLBACK_LIMIT) {
-      throw new Error("Large file downloads currently require Chrome or Edge.")
-    }
-    const blob = await loadEncryptedAttachmentBlob({
-      attachment,
-      encryptionKey,
-      sessionId,
-      onProgress,
-    })
-    triggerBlobDownload(blob, attachment.fileName)
-    return
-  }
-
-  const handle = await picker.call(window, { suggestedName: attachment.fileName })
-  const writable = await handle.createWritable()
-  try {
-    await downloadChunks({ attachment, encryptionKey, sessionId, onProgress },
-      (chunk) => writable.write(chunk))
-    await writable.close()
-  } catch (error) {
-    await writable.abort().catch(() => {})
-    throw error
-  }
+  // Validate metadata before opening any output or initiating requests.
+  isChunkedAttachment(attachment)
+  await saveGeneratedDownload({
+    fileName: attachment.fileName,
+    mimeType: attachment.mimeType,
+    estimatedSize: attachment.size,
+    produce: (sink) => writeDecryptedAttachment({ attachment, encryptionKey, sessionId, onProgress }, (data) => sink.write(data)),
+  })
 }

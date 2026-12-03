@@ -4,6 +4,7 @@ import { createHash } from "node:crypto"
 import { setTimeout as delay } from "node:timers/promises"
 import { encryptFileChunk, encryptFile } from "../lib/client-crypto.ts"
 import { FILE_CHUNK_SIZE, loadEncryptedAttachmentBlob, saveEncryptedAttachment } from "../lib/client-file-transfer.ts"
+import { browserDownload } from "./download-browser.mjs"
 
 const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"])
 const plaintext = Buffer.alloc(FILE_CHUNK_SIZE * 3 + 17)
@@ -133,6 +134,21 @@ test("legacy whole-file downloads remain compatible", async (t) => {
     fileId: "old", fileName: content.name, size: content.size, mimeType: content.type,
   }, encryptionKey: key, sessionId: "session" })
   assert.equal(await blob.text(), "legacy file")
+})
+
+test("Samsung-style createWritable rejection falls back and preserves the decrypted file", async (t) => {
+  // No retry delays are used in this case; download URL expiry timers are mocked.
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (url.includes("/access?")) return Response.json({ token: "token" })
+    const offset = Number(new URL(url, "https://test").searchParams.get("offset"))
+    return new Response(encrypted[offset / (FILE_CHUNK_SIZE + 28)])
+  })
+  const state = browserDownload(t, { showSaveFilePicker: async () => ({ createWritable: async () => {
+    throw new DOMException("The request is not allowed by the user agent or the platform in the current context.", "NotAllowedError")
+  } }) })
+  await saveEncryptedAttachment({ attachment, encryptionKey: key, sessionId: "session" })
+  assert.equal(hash(Buffer.from(await state.blob.arrayBuffer())), hash(plaintext))
+  assert.equal(state.downloads[0].download, "test.bin")
 })
 
 test("invalid chunk metadata is rejected before any download request", async (t) => {

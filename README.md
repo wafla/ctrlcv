@@ -17,6 +17,7 @@ Live service: [https://ctrlcv.net](https://ctrlcv.net)
 - In private-key mode, the key is kept in the URL fragment (`#key=...`) and is not sent to
   or stored on the server
 - File transfer without extension restrictions, with parallel encrypted downloads
+- Enter to send selected attachments; download all chat files as one ZIP
 - Adaptive attachment limit based on available server storage, up to 10 GB
 - Automatic deletion 2 hours after session creation or the most recent message
 - Anonymous usage events and daily aggregate statistics without message content
@@ -33,6 +34,19 @@ On small screens, the QR panel starts collapsed, showing only the session code,
 expiration timer, and a copy-link button. Tap **QR** to show or hide connection
 settings. Toggling the panel preserves the session and message draft. On large
 screens, the panel stays expanded.
+
+Select a file, then press **Enter** or click Send. **Shift+Enter** inserts a newline
+in text messages. **Download all** saves the files and images currently in the chat
+as one ZIP, preserving their contents and giving duplicate names unique suffixes.
+
+Downloads use direct file saving when available and fall back to a normal browser
+download when a mobile browser denies access. Large downloads can use temporary
+private browser storage; those temporary decrypted files are removed after ten
+minutes (stale files after an interrupted download are cleaned on the next use).
+Available device storage and browser limits still apply. Browsers without either
+direct or temporary file storage use a 512 MB memory fallback limit; download
+smaller files separately if a ZIP exceeds that limit. Decryption and ZIP creation
+happen in the browser; the server continues to store encrypted files only.
 
 ## Privacy Model
 
@@ -232,6 +246,12 @@ limit. It shows the lookup status and lets the upload API enforce actual capacit
 | 5 GB or less | 10 MB |
 
 ## Recent Updates
+
+### 2026-12
+
+- Fixed downloads when mobile browsers reject file-system access, with browser-download and temporary-storage fallbacks
+- Enabled Enter to send selected attachments while preserving Shift+Enter and IME input
+- Added one-click ZIP download of all chat files and images, including duplicate filename handling
 
 ### 2026-10
 

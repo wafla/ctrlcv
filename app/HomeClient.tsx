@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useRef, useId, type ClipboardEvent, type DragEvent } from "react"
+import { useState, useEffect, useRef, useId, useMemo, type ClipboardEvent, type DragEvent } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -15,6 +15,8 @@ import { DeviceNameInput } from "@/components/device-name-input"
 import { InfoTip } from "@/components/info-tip"
 import { useDeviceIdentity } from "@/hooks/use-device-identity"
 import { fetchUploadLimit } from "@/lib/upload-limit"
+import { saveAttachmentArchive } from "@/lib/attachment-archive"
+import { shouldSendOnEnter } from "@/lib/composer-keyboard"
 import {
   decodeDeviceMessage,
   encodeDeviceMessage,
@@ -76,7 +78,7 @@ function parseAttachment(content: string): Attachment | null {
       typeof parsed.fileId === "string" &&
       typeof parsed.fileName === "string" &&
       typeof parsed.mimeType === "string" &&
-      typeof parsed.size === "number"
+      Number.isSafeInteger(parsed.size) && parsed.size >= 0
     ) {
       const hasValidTransferMetadata =
         parsed.transferVersion === undefined ||
@@ -427,6 +429,9 @@ export default function HomePage() {
   const [isUploadLimitLoading, setIsUploadLimitLoading] = useState(true)
   const [pendingAttachment, setPendingAttachment] = useState<File | null>(null)
   const [pendingAttachmentUrl, setPendingAttachmentUrl] = useState<string | null>(null)
+  const [isDownloadingAll, setIsDownloadingAll] = useState(false)
+  const [archiveProgress, setArchiveProgress] = useState<string | null>(null)
+  const [archiveError, setArchiveError] = useState<string | null>(null)
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null)
   const [isLinkCopied, setIsLinkCopied] = useState(false)
   const [encryptionKey, setEncryptionKey] = useState<CryptoKey | null>(null)
@@ -443,6 +448,8 @@ export default function HomePage() {
   const copyLinkTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const messagesContainerRef = useRef<HTMLDivElement>(null)
   const attachmentInputRef = useRef<HTMLInputElement>(null)
+  const attachmentPreviewRef = useRef<HTMLDivElement>(null)
+  const archiveDownloadRef = useRef(false)
   const attachmentUploadRef = useRef(false)
   const attachmentDragDepthRef = useRef(0)
   const completedAttachmentRef = useRef<{
@@ -467,6 +474,41 @@ export default function HomePage() {
   const initializedRef = useRef(false)
 
   useEffect(() => () => clearTimeout(copyLinkTimeoutRef.current), [])
+
+  useEffect(() => {
+    if (pendingAttachment) attachmentPreviewRef.current?.focus()
+  }, [pendingAttachment])
+
+  const roomAttachments = useMemo(() => {
+    const unique = new Map<string, Attachment>()
+    for (const message of messages) {
+      const attachment = parseAttachment(message.content)
+      if (attachment) unique.set(attachment.fileId, attachment)
+    }
+    return [...unique.values()]
+  }, [messages])
+
+  const downloadAllAttachments = async () => {
+    if (!sessionData || !encryptionKey || roomAttachments.length === 0 || archiveDownloadRef.current) return
+    archiveDownloadRef.current = true
+    setIsDownloadingAll(true)
+    setArchiveError(null)
+    setArchiveProgress("Preparing ZIP...")
+    try {
+      await saveAttachmentArchive({ attachments: roomAttachments, encryptionKey,
+        sessionId: sessionData.sessionId, fileName: `CtrlCV-${sessionData.sessionCode}.zip`,
+        onProgress: (completed, total, percent) => {
+          setArchiveProgress(completed === total ? "Finishing ZIP..." : `File ${completed + 1}/${total} · ${percent}%`)
+        },
+      })
+    } catch (error: any) {
+      if (error?.name !== "AbortError") setArchiveError(error?.message || "Failed to download files.")
+    } finally {
+      archiveDownloadRef.current = false
+      setIsDownloadingAll(false)
+      setArchiveProgress(null)
+    }
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -1274,7 +1316,17 @@ export default function HomePage() {
             </div>
           )}
           <CardHeader>
-            <CardTitle>Chat</CardTitle>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle>Chat</CardTitle>
+              {roomAttachments.length > 0 && (
+                <Button type="button" size="sm" variant="outline" aria-label="Download all files as ZIP"
+                  disabled={!sessionData || !encryptionKey || isDownloadingAll}
+                  onClick={() => void downloadAllAttachments()}>
+                  {isDownloadingAll ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                  {isDownloadingAll ? "Preparing ZIP..." : `Download all (${roomAttachments.length})`}
+                </Button>
+              )}
+            </div>
             <CardDescription className="flex items-center gap-1">
               <span>
                 {maxAttachmentSize === null
@@ -1287,6 +1339,8 @@ export default function HomePage() {
                 The file limit adjusts to available server storage and refreshes automatically.
               </InfoTip>
             </CardDescription>
+            {archiveProgress && <p role="status" aria-live="polite" className="text-xs text-muted-foreground">{archiveProgress}</p>}
+            {archiveError && <ErrorDisplay error={{ message: archiveError }} onDismiss={() => setArchiveError(null)} />}
           </CardHeader>
 
           <CardContent className="flex-1 flex flex-col space-y-4">
@@ -1335,7 +1389,15 @@ export default function HomePage() {
               )}
             </div>
 
-            <div className="flex gap-2">
+            <div className="flex gap-2" onKeyDown={(event) => {
+              // Preserve native Enter activation on the attach/remove/send buttons.
+              if ((event.target as HTMLElement).closest("button, input")) return
+              if (shouldSendOnEnter({ key: event.key, shiftKey: event.shiftKey, repeat: event.repeat,
+                isComposing: event.nativeEvent.isComposing, keyCode: event.nativeEvent.keyCode })) {
+                event.preventDefault()
+                if (!isSending && !isUploadingAttachment) void handleSend()
+              }
+            }}>
               <input
                 ref={attachmentInputRef}
                 type="file"
@@ -1346,6 +1408,7 @@ export default function HomePage() {
               <Button
                 type="button"
                 variant="outline"
+                aria-label="Attach file"
                 onClick={() => attachmentInputRef.current?.click()}
                 disabled={!sessionData || !encryptionKey || isUploadingAttachment}
                 size="lg"
@@ -1359,7 +1422,8 @@ export default function HomePage() {
               </Button>
 
               {pendingAttachment ? (
-                <div className="flex min-h-[60px] flex-1 items-center gap-3 rounded-md border bg-muted/30 px-3 py-2">
+                <div ref={attachmentPreviewRef} tabIndex={0} role="group" aria-label="Selected attachment. Press Enter to send."
+                  className="flex min-h-[60px] flex-1 items-center gap-3 rounded-md border bg-muted/30 px-3 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   {pendingAttachment.type.startsWith("image/") && pendingAttachmentUrl ? (
                     <img
                       src={pendingAttachmentUrl}
@@ -1399,14 +1463,6 @@ export default function HomePage() {
                   value={newMessage}
                   onChange={(e) => setNewMessage(e.target.value)}
                   onPaste={handleAttachmentPaste}
-                  onKeyDown={(e) => {
-                    if (e.nativeEvent.isComposing) return
-                    if (e.repeat) return
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault()
-                      void handleSend()
-                    }
-                  }}
                   className="flex-1 min-h-[60px] resize-none"
                   disabled={!sessionData || !encryptionKey}
                 />
@@ -1415,6 +1471,7 @@ export default function HomePage() {
               <Button
                 type="button"
                 onClick={() => void handleSend()}
+                aria-label={pendingAttachment ? "Send file" : "Send message"}
                 disabled={
                   (!pendingAttachment && !newMessage.trim()) ||
                   !sessionData ||
