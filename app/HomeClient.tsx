@@ -190,12 +190,12 @@ function CollapsibleMessage({
 
   return (
     <div
-      className={`flex ${
+      className={`flex min-w-0 ${
         isOwn ? "justify-end" : "justify-start"
       }`}
     >
       <div
-        className={`max-w-[80%] p-3 rounded-lg relative group ${
+        className={`min-w-0 max-w-[80%] p-3 rounded-lg relative group ${
           isOwn
             ? "bg-primary text-primary-foreground"
             : "bg-card border"
@@ -335,11 +335,11 @@ function EncryptedAttachment({
 
   if (attachment.type === "file" || isLargeImage) {
     return (
-      <div className="space-y-2">
-        <div className="flex items-center gap-2">
+      <div className="min-w-0 space-y-2">
+        <div className="flex min-w-0 items-center gap-2">
           <FileIcon className="h-4 w-4 shrink-0" />
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium">{attachment.fileName}</p>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium" title={attachment.fileName}>{attachment.fileName}</p>
             <p className="text-xs opacity-70">{formatFileSize(attachment.size)}</p>
           </div>
         </div>
@@ -1301,7 +1301,7 @@ export default function HomePage() {
 
         {/* Chat Section */}
         <Card
-          className="relative flex flex-col"
+          className="relative flex min-w-0 flex-col"
           onDragEnter={handleAttachmentDragEnter}
           onDragOver={handleAttachmentDragOver}
           onDragLeave={handleAttachmentDragLeave}
@@ -1343,7 +1343,7 @@ export default function HomePage() {
             {archiveError && <ErrorDisplay error={{ message: archiveError }} onDismiss={() => setArchiveError(null)} />}
           </CardHeader>
 
-          <CardContent className="flex-1 flex flex-col space-y-4">
+          <CardContent className="min-w-0 flex-1 flex flex-col space-y-4">
             <DeviceNameInput device={device} onRename={renameDevice} />
             {messageError && (
               <ErrorDisplay 
@@ -1352,7 +1352,7 @@ export default function HomePage() {
               />
             )}
 
-            <div className="flex-1 relative">
+            <div className="min-w-0 flex-1 relative">
               <div
                 ref={messagesContainerRef}
                 onScroll={handleScroll}
@@ -1389,7 +1389,7 @@ export default function HomePage() {
               )}
             </div>
 
-            <div className="flex gap-2" onKeyDown={(event) => {
+            <div className="flex min-w-0 gap-2" onKeyDown={(event) => {
               // Preserve native Enter activation on the attach/remove/send buttons.
               if ((event.target as HTMLElement).closest("button, input")) return
               if (shouldSendOnEnter({ key: event.key, shiftKey: event.shiftKey, repeat: event.repeat,
@@ -1423,21 +1423,21 @@ export default function HomePage() {
 
               {pendingAttachment ? (
                 <div ref={attachmentPreviewRef} tabIndex={0} role="group" aria-label="Selected attachment. Press Enter to send."
-                  className="flex min-h-[60px] flex-1 items-center gap-3 rounded-md border bg-muted/30 px-3 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  className="flex min-h-[60px] min-w-0 flex-1 items-center gap-2 rounded-md border bg-muted/30 px-2 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring sm:gap-3 sm:px-3">
                   {pendingAttachment.type.startsWith("image/") && pendingAttachmentUrl ? (
                     <img
                       src={pendingAttachmentUrl}
                       alt="Attachment preview"
-                      className="h-12 w-12 shrink-0 rounded object-cover"
+                      className="h-8 w-8 shrink-0 rounded object-cover sm:h-12 sm:w-12"
                     />
                   ) : (
-                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded bg-muted">
-                      <FileIcon className="h-6 w-6 text-muted-foreground" />
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-muted sm:h-12 sm:w-12">
+                      <FileIcon className="h-5 w-5 text-muted-foreground sm:h-6 sm:w-6" />
                     </div>
                   )}
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{pendingAttachment.name}</p>
-                    <p className="text-xs text-muted-foreground">
+                    <p className="truncate text-sm font-medium" title={pendingAttachment.name}>{pendingAttachment.name}</p>
+                    <p className="truncate text-xs text-muted-foreground">
                       {isUploadingAttachment
                         ? `Uploading ${uploadProgress ?? 0}%`
                         : formatFileSize(pendingAttachment.size)}
@@ -1447,6 +1447,7 @@ export default function HomePage() {
                     type="button"
                     variant="ghost"
                     size="icon"
+                    className="size-6 sm:size-9"
                     onClick={() => {
                       completedAttachmentRef.current = null
                       setPendingAttachment(null)
@@ -1463,7 +1464,7 @@ export default function HomePage() {
                   value={newMessage}
                   onChange={(e) => setNewMessage(e.target.value)}
                   onPaste={handleAttachmentPaste}
-                  className="flex-1 min-h-[60px] resize-none"
+                  className="min-w-0 flex-1 min-h-[60px] resize-none"
                   disabled={!sessionData || !encryptionKey}
                 />
               )}

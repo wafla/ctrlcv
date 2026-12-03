@@ -249,6 +249,7 @@ limit. It shows the lookup status and lets the upload API enforce actual capacit
 
 ### 2026-12
 
+- Kept long filenames within chat cards and attachment previews, with ellipsis and full-name hover text
 - Fixed downloads when mobile browsers reject file-system access, with browser-download and temporary-storage fallbacks
 - Enabled Enter to send selected attachments while preserving Shift+Enter and IME input
 - Added one-click ZIP download of all chat files and images, including duplicate filename handling
